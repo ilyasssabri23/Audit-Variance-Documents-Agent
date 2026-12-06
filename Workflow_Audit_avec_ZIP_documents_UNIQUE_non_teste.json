@@ -1,0 +1,488 @@
+{
+  "name": "Audit BREG - Variations par compte et documents à demander",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Analyse de balance - travaux d'audit",
+        "formDescription": "Importez la balance (colonnes : Compte, Intitulé, Solde N, Solde N-1). Les seuils laissés vides prennent les valeurs du dossier BREG.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Fichier",
+              "fieldType": "file",
+              "requiredField": true,
+              "multipleFiles": false,
+              "acceptFileTypes": ".xlsx,.xls"
+            },
+            {
+              "fieldLabel": "Seuil_signification",
+              "fieldType": "number",
+              "placeholder": "2159553 (MAD, 1 % du total actif - onglet Seuil)",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Erreur_tolerable_pct",
+              "fieldType": "number",
+              "placeholder": "60",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Seuil_remontee_pct",
+              "fieldType": "number",
+              "placeholder": "5",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Seuil_variation_pct",
+              "fieldType": "number",
+              "placeholder": "10 (règle du dossier : explication des variations de +/- 10 %)",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Documentation",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Non"
+                  },
+                  {
+                    "option": "Comptes a risque eleve"
+                  },
+                  {
+                    "option": "Tous les comptes signales"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Comptes_specifiques",
+              "fieldType": "text",
+              "placeholder": "ex : 3427, C.8.1, 512 (comptes ou références, optionnel)",
+              "requiredField": false
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "n1",
+      "name": "Formulaire",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "audit-analyse-balance"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "Fichier",
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Lire Excel",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Analyse de la balance BREG : détection + choix des feuilles de travail du dossier =====\nconst form = $('Formulaire').first().json;\nconst P = (v, d) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return (isNaN(n) || n <= 0) ? d : n; };\nconst SS = P(form.Seuil_signification, 2159553);        // SS en MAD (onglet Seuil : 1 % du total actif)\nconst ET = SS * P(form.Erreur_tolerable_pct, 60) / 100;  // erreur tolérable (60 %)\nconst SR = SS * P(form.Seuil_remontee_pct, 5) / 100;     // seuil de remontée des ajustements (5 %)\nconst VAR_PCT = P(form.Seuil_variation_pct, 10);         // règle du dossier : explication de toute variation +/- 10 %\nconst DOC_MODE = String(form.Documentation || 'Non');\nconst SPEC = String(form.Comptes_specifiques || '').split(/[;,\\s]+/).filter(Boolean);\n\nconst MAP = {\"7124\": [\"C.1.1\", \"C.1.2\", \"C.1.3\"], \"712\": [\"C.1.1\", \"C.1.2\", \"C.1.3\"], \"71\": [\"C.1\"], \"718\": [\"C.2\"], \"7196\": [\"H.2\"], \"719\": [\"C.3\"], \"6126\": [\"C.4.1\", \"C.4.2\"], \"612\": [\"C.4\"], \"6131\": [\"C.5.1\"], \"6136\": [\"C.5.2\"], \"613\": [\"C.5\"], \"6143\": [\"C.6.1\", \"C.6.2\"], \"614\": [\"C.6\"], \"616\": [\"C.7\"], \"617\": [\"C.8.0\", \"C.8.1\", \"C.8.2\", \"C.8.3\", \"C.8.4\", \"C.8.5\"], \"6191\": [\"D.2\"], \"6193\": [\"E.2\"], \"6196\": [\"H.2\"], \"619\": [\"C.9\"], \"7380\": [\"C.10.1\"], \"738\": [\"C.10.1\"], \"73\": [\"C.10\"], \"6311\": [\"C.11.1\"], \"631\": [\"C.11.1\"], \"63\": [\"C.11\"], \"75\": [\"C.12\"], \"65\": [\"C.13\"], \"222\": [\"D.1\", \"D.2\", \"D.3\"], \"2822\": [\"D.1\", \"D.2\"], \"22\": [\"D.1\", \"D.2\", \"D.3\"], \"23\": [\"E.1\", \"E.2\", \"E.3\"], \"283\": [\"E.1\", \"E.2\"], \"248\": [\"F.1\"], \"2948\": [\"F.1\"], \"25\": [\"F.2\"], \"251\": [\"F.2\"], \"3421\": [\"H.1\", \"H.4\"], \"3424\": [\"H.2\"], \"3425\": [\"H.1\"], \"3427\": [\"H.3\"], \"342\": [\"H.1\", \"H.4\"], \"3942\": [\"H.2\"], \"39\": [\"H.2\"], \"442\": [\"H\"], \"343\": [\"I.1\"], \"345\": [\"I.2\", \"I.2.0\", \"I.2.1\"], \"348\": [\"I.3\", \"I.3.1\"], \"34\": [\"I\"], \"514\": [\"J.1\"], \"516\": [\"J.2\"], \"51\": [\"J.1\"], \"55\": [\"J.1\"], \"3491\": [\"K.1\"], \"3493\": [\"K.2\"], \"3497\": [\"K.3\"], \"349\": [\"K.1\", \"K.2\", \"K.3\"], \"11\": [\"P.1\", \"P.2\"], \"4411\": [\"S.1\", \"S.4\"], \"4415\": [\"S.1\"], \"4417\": [\"S.2\"], \"441\": [\"S.1\", \"S.4\"], \"3411\": [\"S.3\"], \"341\": [\"S.3\"], \"443\": [\"T.1\"], \"444\": [\"T.1\"], \"445\": [\"T.2\"], \"446\": [\"T.3.1\"], \"447\": [\"T.3.1\"], \"448\": [\"T.3\", \"T.3.1\"], \"4491\": [\"U\"], \"4493\": [\"U.1\"], \"4497\": [\"U.2\"], \"449\": [\"U.1\", \"U.2\"]};   // préfixe de compte -> feuilles de travail (issu des onglets lead du dossier)\nconst CAT = {\"C.1.1\": {\"t\": \"Revue analytique de marge brute\", \"o\": \"Revue analytique de la marge brute entre 2022 et 2023\", \"w\": \"Calcul de la marge commercial, de la marge globale\"}, \"C.1.2\": {\"t\": \"Rapprochement CA commercial / CA comptable\", \"o\": \"Faire le rapprochement entre le CA commercial et le CA comptable\", \"w\": \"Rapprocher le CA du système de gestion locative, les écritures manuelles/FAE et les PCA avec la comptabilité\"}, \"C.1.3\": {\"t\": \"Test d'exhaustivité et de cohérence du CA\", \"o\": \"S'assurer de l'exhaustivité et de la cohérence du CA\", \"w\": \"Test d'exhaustivité\"}, \"C.1.3.1\": {\"t\": \"Test de cohérence du CA\", \"o\": \"S'assurer de la cohérence du CA\", \"w\": \"Test de cohérence\"}, \"C.4.1\": {\"t\": \"Test de réalité sur les achats de travaux, études et prestations de services\", \"o\": \"S'assurer de la réalité de ces charges\", \"w\": \"Test de réalité sur les factures fournisseurs\"}, \"C.4.2\": {\"t\": \"Revues analytique des achats de travaux, études et prestations de services\", \"o\": \"S'assurer de l'exaustivité des charges des rémunérations d'intermédiaires et honoraires\", \"w\": \"Tableau de variation de ces charges et explication des variations\"}, \"C.5.1\": {\"t\": \"Test d'exhaustivité des locations et charges locatives\", \"o\": \"S'assurer de l'exhaustivité des locations et charges locatives\", \"w\": \"Test d'exhaustivité\"}, \"C.5.2\": {\"t\": \"Test de réalité sur les rénumérations d'intermédiaires et honoraires\", \"o\": \"S'assurer de la réalité de ces charges\", \"w\": \"Test de réalité sur les factures fournisseurs\"}, \"C.6.1\": {\"t\": \"Test de réalité sur les déplacements, missions et réception\", \"o\": \"S'assurer de la réalité de ces charges\", \"w\": \"Test de réalité sur les factures fournisseurs\"}, \"C.6.2\": {\"t\": \"Test de cohérence des charges de déplacement\", \"o\": \"S'assurer de la cohérence sur les charges de dépalcement\", \"w\": \"Test de cohérence entre les charges de dépalcement et le CA\"}, \"C.8.0\": {\"t\": \"Feuille récapitulative des charges de personnel\", \"o\": \"Feuille récapitulative des charges sociales\", \"w\": \"\"}, \"C.8.1\": {\"t\": \"Centralisation des journaux de paie\", \"o\": \"Centralisation des journaux de paie et rapprochement avec la comptabilité\", \"w\": \"\"}, \"C.8.2\": {\"t\": \"Centralisation des déclarations de CNSS\", \"o\": \"Effectuer les centralisations des différentes déclarations sociales et rapprocher à la BG 39353.53 7036.34 2/- Travail effectué : Rapprocher le total des charges sociales versées et enregistrées en comptabilité avec les bordereaux de charges sociales. 43354.64\", \"w\": \"\"}, \"C.8.3\": {\"t\": \"Centralisation des déclarations CIMR\", \"o\": \"S'assurer de la bonne comptabilisation des déclarations CIMR de la période.\", \"w\": \"Centralisation des déclarations CIMR.\"}, \"C.8.4\": {\"t\": \"Centralisation des cotisations IR\", \"o\": \"Effectuer les centralisations des différentes déclarations sociales et rapprocher à la BG 2/- Travail effectué: S'assurer de la bonne comptabilisation de l'IR\", \"w\": \"\"}, \"C.8.5\": {\"t\": \"Test de cohérence sur les charges sociales\", \"o\": \"Suivre l'évolution du taux des charges sociales par rapport aux charges du personnel\", \"w\": \"Test de cohérence sur le taux des charges sociales\"}, \"C.10.1\": {\"t\": \"Intérêts des emprunts et dettes - Avances de trésorerie\", \"o\": \"S'assurer de la réalité et de l'exhaustivité des intérêts sur avances de tresorerie\", \"w\": \"Test de l'exhaustivité et de réalité des intérêts sur avances de tresorerie\"}, \"C.11.1\": {\"t\": \"Intérêts des emprunts et dettes - Avances de trésorerie\", \"o\": \"S'assurer de la réalité et de l'exhaustivité des intérêts sur avances de tresorerie\", \"w\": \"Test de l'exhaustivité et de réalité des intérêts sur avances de tresorerie\"}, \"D.1\": {\"t\": \"Tableau de variation des immobilisations en non valeurs et leurs amortissements\", \"o\": \"S'assurer de la réalité des acquisitions des immobilisations en non valeurs acquises au cours de la période\", \"w\": \"Vérifier l'exactitude des totaux du livre d'immobilisations S'assurer que les soldes d'ouverture concordent avec le tableau de l'exercice précédent S'assurer que le total concorde avec le grand livre général: brut, dotation et cumul des amortissements économiques et dérogatoires Valider les mouvemen\"}, \"D.2\": {\"t\": \"Recalcul des dotations des amortissement des immobilisations incorporelles\", \"o\": \"S'assurer du calcul des dotations d'amortissements des immobilisations incorporelles acquises au cours de la période\", \"w\": \"Recalculer les dotations d'amortissements Valider les mouvements de l'exercice au niveau du brut et des amortissements\"}, \"D.3\": {\"t\": \"Test de réalité sur les acquisitions d'immobilisation incorporelles\", \"o\": \"S'assurer de la réalité des acquisitions effectuées au cours de l'exercice\", \"w\": \"Sélection d'un échantillon D.0\"}, \"E.1\": {\"t\": \"Tableau de variation des immobilisations corporelles et leurs amortissements\", \"o\": \"S'assurer de la réalité des acquisitions des immobilisations incorporelles acquises au cours de la période\", \"w\": \"Vérifier l'exactitude des totaux du livre d'immobilisations S'assurer que les soldes d'ouverture concordent avec le tableau de l'exercice précédent S'assurer que le total concorde avec le grand livre général: brut, dotation et cumul des amortissements économiques et dérogatoires Valider les mouvemen\"}, \"E.2\": {\"t\": \"Recalcul des dotations des amortissement des immobilisations corporelles\", \"o\": \"S'assurer du calcul des dotations d'amortissements des immobilisations corporelles acquises au cours de la période\", \"w\": \"Recalculer les dotations d'amortissements Valider les mouvements de l'exercice au niveau du brut et des amortissements\"}, \"E.3\": {\"t\": \"Test de réalité sur les acquisitions d'immobilisation corporelles\", \"o\": \"S'assurer de la réalité des acquisitions effectuées au cours de l'exercice\", \"w\": \"Sélection d'un échantillon E.0\"}, \"F.1\": {\"t\": \"Tableau de variation des immobilisations financières\", \"o\": \"Suivi de la variation des immobilisations financières.\", \"w\": \"Dresser un tableau de variation relatif aux immobilisations financières.\"}, \"F.2\": {\"t\": \"Situation nette des titres SMF\", \"o\": \"Calculer la situation nette des titres SMF, afin d'estimer la provision à constater au titre de l'exercice 2023\", \"w\": \"Récupérer les liasses comptables de la société. Calculer sa situation nette. Estimer la provision à constater au titre de l'exercice 2023\"}, \"H.1\": {\"t\": \"Rapprochement BA et BG\", \"o\": \"S'assurer de la bonne concordance entre le solde de la balance générale et celui de la balance auxiliaire\", \"w\": \"Rapprochement BA et BG clients\"}, \"H.2\": {\"t\": \"Créances douteuses\", \"o\": \"Validation de la variation des créances des créances douteuses Valisation de la provision pour créances clients\", \"w\": \"Analyser la balance âgée, valider la variation des créances douteuses et la provision\"}, \"H.3\": {\"t\": \"Clients - factures à établir (FAE)\", \"o\": \"Valider les factures à établir et créances sur travaux non encore facturés\", \"w\": \"Examiner la composition des FAE, vérifier la facturation postérieure à la clôture\"}, \"H.4\": {\"t\": \"Calcul du délai de règlement\", \"o\": \"Suivi de l'évolution du délai de règlement des clients.\", \"w\": \"A partir des analyses clients nous avons réalisé une balance âgée des créances clients Calcul du délai de règlement des clients. A partir des analyses clients nous avons réalisé une balance âgée des créances clients\"}, \"I.1\": {\"t\": \"Personnel débiteur\", \"o\": \"Valider les soldes débiteurs du personnel\", \"w\": \"Analyser les soldes et leur recouvrabilité\"}, \"I.2\": {\"t\": \"État débiteur\", \"o\": \"Valider les créances sur l’État (TVA, acomptes IS)\", \"w\": \"Rapprocher aux déclarations (voir I.2.0 et I.2.1)\"}, \"I.2.0\": {\"t\": \"Centralisation acomptes IS\", \"o\": \"S'assurer de l'exhausitivité des acomptes IS comptabilisés\", \"w\": \"Centralisation acomptes IS\"}, \"I.2.1\": {\"t\": \"Centralisation des déclarations de la TVA\", \"o\": \"S'assurer de la déclaration de l'exhaustivité du chiffre d'affaires et de la bonne évaluation du montant de la TVA due ou du crédit de TVA.\", \"w\": \"Centralisation des déclarations de TVA. Crédit de TVA a b c d Mois CA taxable hors champs CA taxable à 20% TVA à 20% CA taxable à 14% TVA à 14% CA taxable à 10% TVA à 10% CA taxable à 7% TVA à 7% Total TVA Collectée Total des déductions Crédit de la période précédente Montant demandé au remboursemen\"}, \"I.3\": {\"t\": \"Autres débiteurs\", \"o\": \"Valider les autres débiteurs\", \"w\": \"Voir I.3.1\"}, \"I.3.1\": {\"t\": \"Test de réalité sur les autres débiteurs et les intérêts sur les autres débiteurs\", \"o\": \"Valider les variations du comptes courants associés au cours de l'exercice. - S'assurer du bon calcul des intérêts sur les autres débiteurs\", \"w\": \"- Tableau de mouvement des autres débiteurs. - Vérifier la réalité des mouvements sur la base des pièces bancaires. - Calculer les intérêts sur les autres débiteursd'associés et confronter avec la comptabilité.\"}, \"J.1\": {\"t\": \"Banques\", \"o\": \"Valider les soldes bancaires\", \"w\": \"Extraire les soldes comptables et bancaires depuis l’état de rapprochement bancaire, justifier les écarts\"}, \"J.2\": {\"t\": \"Rapprochement de la caisse\", \"o\": \"Valider le solde de la caisse\", \"w\": \"S'assurer de la comformité du PV de caisse Rapprocher le solde comptable et le solde du PV de caisse\"}, \"K.1\": {\"t\": \"Charges constatées d’avance\", \"o\": \"Valider les CCA\", \"w\": \"Recalculer le prorata temporis sur contrats et factures\"}, \"K.2\": {\"t\": \"Intérêts courus non échus à percevoir\", \"o\": \"Valider les ICNE à recevoir\", \"w\": \"Recalculer les intérêts courus\"}, \"K.3\": {\"t\": \"Comptes transitoires ou d’attente - débiteurs\", \"o\": \"Faire justifier les comptes d’attente débiteurs\", \"w\": \"Obtenir le détail, l’ancienneté et la régularisation\"}, \"P.1\": {\"t\": \"Tableau de variation des capitaux propres\", \"o\": \"Valider que les modifications des capitaux propres ont été bien comptabilisées\", \"w\": \"Depuis les soldes des capitaux propres au 31 décembre N-1, nous calculons le nouveau solde en prenant en considération les augmentations et diminutions de l'exercice.\"}, \"P.2\": {\"t\": \"Calcul de la situation nette\", \"o\": \"S'assurer que la situation nette de la société est saine et dépasse le minimum légal (25% du capital social).\", \"w\": \"A partir de la balance générale, nous avons calculé la situation nette. Référence Intitulé Montant P.Lead Capitaux propres (hors résultat de l'exercie) 20235.78933 C.Lead Résultat de l'exercice 8519.26329 Q.Lead Subventions d'investissement D.Lead Immobilisations en non valeurs 0.0 Situation nette 2\"}, \"S.1\": {\"t\": \"Rapprochement BA et BG\", \"o\": \"S'assurer de la bonne concordance entre le solde de la balance générale et celui de la balance auxiliaire\", \"w\": \"Rapprochement BA et BG Fournisseurs\"}, \"S.2\": {\"t\": \"Fournisseurs - factures non parvenues (FNP)\", \"o\": \"Valider l’exhaustivité et l’ancienneté des FNP\", \"w\": \"Revoir la composition des FNP, les soldes anciens et les factures postérieures\"}, \"S.3\": {\"t\": \"Fournisseurs débiteurs, avances et acomptes\", \"o\": \"Valider les avances et acomptes versés\", \"w\": \"Analyser l’ancienneté et la régularisation\"}, \"S.4\": {\"t\": \"Calcul du délai de règlement Fournisseurs\", \"o\": \"Suivi de l'évolution du délai de règlement des Fournisseurs.\", \"w\": \"Calcul du délai de règlement des fournisseurs.\"}, \"T.1\": {\"t\": \"Personnel créditeur et organismes sociaux\", \"o\": \"Valider les dettes sociales\", \"w\": \"Rapprocher aux déclarations CNSS/CIMR et aux paiements postérieurs\"}, \"T.2\": {\"t\": \"État créditeur\", \"o\": \"Valider les dettes fiscales\", \"w\": \"Rapprocher aux déclarations TVA, IS, IR et aux paiements postérieurs\"}, \"T.3\": {\"t\": \"Autres créditeurs\", \"o\": \"Valider les autres créditeurs\", \"w\": \"Voir T.3.1\"}, \"T.3.1\": {\"t\": \"Test de réalité sur les autres créanciers et les intérêts sur les autres créanciers\", \"o\": \"Valider les variations du comptes courants associés au cours de l'exercice. - S'assurer du bon calcul des intérêts sur les autres créanciers\", \"w\": \"- Tableau de mouvement des autres créanciers. - Vérifier la réalité des mouvements sur la base des pièces bancaires. - Calculer les intérêts sur les autres créanciersd'associés et confronter avec la comptabilité.\"}, \"U.1\": {\"t\": \"Intérêts courus et non échus à payer\", \"o\": \"Suivi de la variation des ICNE à payer S'assurer de l'exhaustivité et de la réalité des ICNE à payer\", \"w\": \"Tableau de variation des ICNE à payer\"}, \"U.2\": {\"t\": \"Comptes transitoires ou d’attente - créditeurs\", \"o\": \"Faire justifier les comptes d’attente créditeurs\", \"w\": \"Obtenir le détail, l’ancienneté et la régularisation\"}, \"RA cycles NS\": {\"t\": \"Revue analytique des cycles non significatifs\", \"o\": \"Revue analytique des postes non significatifs\", \"w\": \"Comparer N / N-1 par poste, expliquer toute variation ≥ 10 %\"}, \"C.1\": {\"t\": \"Ventes de biens et services produits\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.2\": {\"t\": \"Autres produits d'exploitation\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.3\": {\"t\": \"Reprises d'exploitation\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.4\": {\"t\": \"Achats consommés de matières et fournitures\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.5\": {\"t\": \"Autres charges externes (locations, honoraires...)\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.6\": {\"t\": \"Autres charges externes (déplacements, publicité...)\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.7\": {\"t\": \"Impôts et taxes\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.8\": {\"t\": \"Charges de personnel\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.9\": {\"t\": \"Dotations d'exploitation\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.10\": {\"t\": \"Produits financiers\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.11\": {\"t\": \"Charges financières\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.12\": {\"t\": \"Produits non courants\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"C.13\": {\"t\": \"Charges non courantes\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"D\": {\"t\": \"Immobilisations incorporelles et en non-valeurs\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"E\": {\"t\": \"Immobilisations corporelles\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"F\": {\"t\": \"Immobilisations financières\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"H\": {\"t\": \"Clients et comptes rattachés\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"I\": {\"t\": \"Autres créances\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"J\": {\"t\": \"Disponibilités\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"K\": {\"t\": \"Comptes de régularisation actif\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"P\": {\"t\": \"Capitaux propres\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"S\": {\"t\": \"Fournisseurs et comptes rattachés\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"T\": {\"t\": \"Dettes fiscales, sociales et autres\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"U\": {\"t\": \"Comptes de régularisation passif\", \"o\": \"Revue analytique du cycle et explication des variations ≥ 10 % (règle du dossier)\", \"w\": \"Comparer N / N-1, expliquer les variations, rapprocher le lead à la balance\"}, \"A CRÉER\": {\"t\": \"Aucune feuille dans le dossier\", \"o\": \"Cycle non couvert par le dossier de travail\", \"w\": \"Créer une feuille de travail (ex. emprunts, provisions, titres)\"}};\nconst DOCS = {\"C.1.1\": [\"Calcul de marge N et N-1 (service comptabilité)\", \"Détail des coûts directs par activité\"], \"C.1.2\": [\"Export du CA commercial (système de gestion locative)\", \"Liste des écritures manuelles / FAE\", \"Détail des PCA\", \"Grand livre des comptes 712\"], \"C.1.3\": [\"CA commercial au 31/12/2023\", \"Contrats clients\", \"Factures émises de la période\"], \"C.4.1\": [\"Grand livre du compte\", \"Factures fournisseurs de l'échantillon\", \"Bons de commande / contrats\", \"Preuves de paiement\"], \"C.4.2\": [\"Grand livre du compte N et N-1\", \"Explications écrites de la direction sur les variations\"], \"C.5.1\": [\"Grand livre au 31/12/2023\", \"Baux et contrats de location\", \"Etat des locataires / loyers\"], \"C.5.2\": [\"Grand livre du compte\", \"Factures des intermédiaires et honoraires\", \"Contrats / lettres de mission\", \"Preuves de paiement\"], \"C.6.1\": [\"Grand livre du compte\", \"Notes de frais et factures\", \"Ordres de mission\", \"Preuves de paiement\"], \"C.6.2\": [\"Balance générale N\", \"Chiffre d'affaires N\"], \"C.8.0\": [\"Balance générale N et N-1 (comptes 617)\"], \"C.8.1\": [\"Journaux de paie de l'exercice\", \"Echantillon de bulletins de paie\", \"Etat de provision pour congés payés (RH)\", \"Extrait du grand livre 6171\"], \"C.8.2\": [\"Déclarations CNSS de l'exercice\", \"Preuves de paiement CNSS\"], \"C.8.3\": [\"Bordereaux de déclaration CIMR\", \"Preuves de paiement CIMR\"], \"C.8.4\": [\"Déclarations IR (état 9421)\", \"Preuves de paiement\"], \"C.8.5\": [\"Balance générale N et N-1 (appointements, charges sociales)\"], \"C.10.1\": [\"Conventions d'avances de trésorerie\", \"Relevé des comptes courants\", \"Calcul des intérêts\"], \"C.11.1\": [\"Conventions d'avances de trésorerie\", \"Relevé des comptes courants\", \"Calcul des intérêts\"], \"D.1\": [\"Livre des immobilisations (tableau 16)\", \"Balance générale N-1 (soldes d'ouverture)\"], \"D.2\": [\"Tableau des amortissements\", \"Livre des immobilisations\"], \"D.3\": [\"Factures d'acquisition de l'échantillon\", \"Preuves de paiement\"], \"E.1\": [\"Livre des immobilisations (tableau 16)\", \"Balance générale N-1 (soldes d'ouverture)\"], \"E.2\": [\"Tableau des amortissements\", \"Livre des immobilisations\"], \"E.3\": [\"Factures d'acquisition de l'échantillon\", \"Bons de livraison / PV de réception\", \"Preuves de paiement\"], \"F.1\": [\"Grand livre du compte\", \"Contrats de dépôt / cautionnement\"], \"F.2\": [\"Liasse fiscale ou comptes de la filiale\", \"PV d'assemblée générale\"], \"H.1\": [\"Balance auxiliaire clients au 31/12/2023\", \"Balance générale\"], \"H.2\": [\"Balance âgée clients\", \"Courriers de relance / dossiers contentieux\", \"Encaissements postérieurs à la clôture\"], \"H.3\": [\"Détail des factures à établir\", \"Factures émises après la clôture\"], \"H.4\": [\"Balance âgée clients\", \"CA TTC de l'exercice\"], \"I.1\": [\"Détail des avances et prêts au personnel\"], \"I.2\": [\"Déclarations de TVA\", \"Avis d'acomptes IS\"], \"I.2.0\": [\"Avis et quittances d'acomptes IS\"], \"I.2.1\": [\"Déclarations de TVA mensuelles\", \"Etat de TVA récupérable\"], \"I.3\": [\"Grand livre du compte\", \"Conventions et relevés\"], \"I.3.1\": [\"Grand livre des comptes courants\", \"Conventions de compte courant\", \"Confirmations des parties liées\"], \"J.1\": [\"Relevés bancaires au 31/12/2023\", \"Etats de rapprochement bancaire\", \"Confirmations bancaires\"], \"J.2\": [\"PV de caisse au 31/12/2023\", \"Journal de caisse\"], \"K.1\": [\"Contrats et factures (assurances, abonnements)\", \"Calcul du prorata temporis\"], \"K.2\": [\"Calcul des intérêts courus\", \"Contrats de prêt / avance\"], \"K.3\": [\"Détail et ancienneté du compte d'attente\"], \"P.1\": [\"PV d'assemblée générale (affectation du résultat)\", \"Statuts\", \"Extrait de registre de commerce\"], \"P.2\": [\"Balance générale\", \"Statuts (capital minimum)\"], \"S.1\": [\"Balance auxiliaire fournisseurs au 31/12/2023\", \"Balance générale\"], \"S.2\": [\"Détail des factures non parvenues\", \"Factures postérieures à la clôture\", \"Bons de réception\"], \"S.3\": [\"Détail des avances et acomptes versés\", \"Contrats / bons de commande\"], \"S.4\": [\"Balance âgée fournisseurs\", \"Achats TTC de l'exercice\"], \"T.1\": [\"Etats de paie\", \"Déclarations CNSS / CIMR\", \"Paiements postérieurs\"], \"T.2\": [\"Déclarations TVA / IS / IR\", \"Avis d'imposition\", \"Paiements postérieurs\"], \"T.3\": [\"Grand livre du compte\", \"Conventions et relevés\"], \"T.3.1\": [\"Grand livre des comptes courants\", \"Conventions de compte courant\", \"Confirmations des parties liées\"], \"U.1\": [\"Tableau des emprunts / avances\", \"Calcul des ICNE\"], \"U.2\": [\"Détail et ancienneté du compte d'attente\"], \"A CRÉER\": [\"Grand livre du compte\", \"Justificatifs des écritures significatives\", \"Explication écrite de la direction\"]}; // documents à demander par feuille de travail (sources citées dans le dossier)   // feuille de travail -> titre / objectif / travaux (issu du dossier)\n\n// ---------- Lecture des colonnes ----------\nconst norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');\nconst rows = items.map(i => i.json);\nif (!rows.length) throw new Error('Fichier vide.');\nconst keys = Object.keys(rows[0]);\nconst kAcc = keys.find(k => /^compte/.test(norm(k)));\nconst kLab = keys.find(k => /intitule|libelle/.test(norm(k)));\nconst kN1 = keys.find(k => /n1$|precedent/.test(norm(k)));\nconst kN = keys.find(k => /^(solde)?n$|soldeexercice|courant/.test(norm(k)));\nif (!kAcc || !kN || !kN1) throw new Error('Colonnes attendues : Compte, Intitulé, Solde N, Solde N-1. Trouvées : ' + keys.join(' | '));\nconst num = v => { if (typeof v === 'number') return v; const n = parseFloat(String(v ?? '').replace(/\\s| /g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };\nconst accts = rows.map(r => ({ c: String(r[kAcc] ?? '').replace(/\\.0+$/, '').trim(), l: String(r[kLab] ?? ''), n: num(r[kN]), n1: num(r[kN1]) })).filter(a => /^\\d{3,}/.test(a.c));\n\nconst fmt = n => Math.round(n).toLocaleString('fr-FR');\nconst refsFor = c => { for (let k = Math.min(5, c.length); k >= 1; k--) { const r = MAP[c.slice(0, k)]; if (r) return r; } return ['A CRÉER']; };\n\n// ---------- Détection par compte : une ligne par compte comptable à forte variation ----------\nconst out = [];\nfor (const a of accts) {\n  const v = a.n - a.n1, av = Math.abs(v);\n  const pct = a.n1 !== 0 ? v / Math.abs(a.n1) * 100 : null;\n  const m = []; let s = 0;\n  if (Math.abs(a.n) >= ET) { m.push('Solde ≥ erreur tolérable'); s += 2; }\n  if (a.n1 === 0 && Math.abs(a.n) >= SR) { m.push('Compte nouveau'); s += 2; }\n  else if (a.n === 0 && Math.abs(a.n1) >= SR) { m.push('Compte soldé'); s += 2; }\n  else if (pct !== null && Math.abs(pct) >= VAR_PCT && av >= SR) { m.push(`Variation ${pct > 0 ? '+' : ''}${pct.toFixed(0)} %`); s += 2; }\n  if (av >= ET) { m.push('Variation ≥ erreur tolérable'); s += 1; }\n  if (a.n * a.n1 < 0 && Math.min(Math.abs(a.n), Math.abs(a.n1)) >= SR) { m.push('Inversion du sens du solde'); s += 2; }\n  if (Math.abs(a.n) >= ET && Math.abs(a.n) % 10000 === 0) { m.push('Montant rond'); s += 1; }\n  if (s < 2) continue;\n  const refs = refsFor(a.c);\n  const docs = ['Grand livre du compte (N et N-1)'];\n  refs.forEach(r => (DOCS[r] || []).forEach(d => { if (!docs.includes(d)) docs.push(d); }));\n  const doc = DOC_MODE.startsWith('Tous') || (DOC_MODE.startsWith('Comptes') && s >= 4) || SPEC.some(p => a.c.startsWith(p) || refs.includes(p));\n  out.push({ json: {\n    compte: a.c, libelle: a.l, solde_n: Math.round(a.n), solde_n1: Math.round(a.n1),\n    variation: Math.round(v), variation_pct: pct === null ? null : Math.round(pct * 10) / 10,\n    risque: s >= 4 ? 'Élevé' : 'Moyen', score: s, motifs: m.join(' ; '),\n    feuilles: refs.map(r => `${r} - ${(CAT[r] || {}).t || ''}`).join('\\n'),\n    objectif: refs.map(r => (CAT[r] || {}).o).filter(Boolean).join(' / '),\n    travaux: refs.map(r => (CAT[r] || {}).w).filter(Boolean).join(' / '),\n    documents: docs.map((d, i) => `${i + 1}. ${d}`).join('\\n'),\n    seuils: `SS ${fmt(SS)} | ET ${fmt(ET)} | SR ${fmt(SR)} | variation ${VAR_PCT} %`,\n    doc_requested: doc } });\n}\nout.sort((x, y) => y.json.score - x.json.score || Math.abs(y.json.variation) - Math.abs(x.json.variation));\nif (!out.length) out.push({ json: { compte: '-', libelle: 'Aucun compte signalé avec ces seuils', risque: '', score: 0, doc_requested: false } });\nreturn out;\n"
+      },
+      "id": "n3",
+      "name": "Analyse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.doc_requested }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n4",
+      "name": "Documentation demandee ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1800,messages:[{role:'user',content:( 'Tu es un auditeur senior (PCGE marocain, dossier BREG au 31/12/2023, montants en MAD). Rédige en français le programme de test du compte ' + $json.compte + ' - ' + $json.libelle + '.\\n\\nSolde N : ' + $json.solde_n + ' | Solde N-1 : ' + $json.solde_n1 + ' | Variation : ' + $json.variation + ' (' + $json.variation_pct + ' %)\\nRisque : ' + $json.risque + '\\nMotifs : ' + $json.motifs + '\\nFeuilles du dossier concernées :\\n' + $json.feuilles + '\\nObjectif : ' + $json.objectif + '\\nTravaux prévus : ' + $json.travaux + '\\nDocuments à demander :\\n' + $json.documents + '\\n\\nStructure : 1) Objectif ; 2) Questions à poser au client sur la variation (SANS inventer d\\'explication) ; 3) Programme de travail détaillé (étapes, échantillon suggéré, usage de chaque document) ; 4) Résultats : champs vides ; 5) Conclusion : à compléter. Règle absolue : ne jamais inventer de résultat, de pièce ou de chiffre absent des données.' )}]}) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1000
+            }
+          }
+        }
+      },
+      "id": "n5",
+      "name": "Claude - feuille de travail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Anthropic API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const base = $('Documentation demandee ?').item.json;\nconst txt = ($json.content && $json.content[0] && $json.content[0].text) || 'Erreur de génération';\nreturn { json: { ...base, documentation: txt } };"
+      },
+      "id": "n6",
+      "name": "Associer documentation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "n7",
+      "name": "Fusion",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = items.map(i => i.json).sort((a,b) => (b.score||0)-(a.score||0) || Math.abs(b.variation||0)-Math.abs(a.variation||0));\nreturn rows.map(r => ({ json: {\n 'Compte': r.compte, 'Libellé': r.libelle, 'Solde N': r.solde_n, 'Solde N-1': r.solde_n1,\n 'Variation': r.variation, 'Variation %': r.variation_pct, 'Risque': r.risque, 'Motifs': r.motifs,\n 'Feuilles de travail': r.feuilles, 'Objectif': r.objectif, 'Travaux prévus': r.travaux,\n 'Documents à demander': r.documents, 'Programme de test rédigé': r.documentation || '',\n 'Documents reçus': '', 'Fait par': '', 'Statut': 'À faire', 'Conclusion': ''\n}}));"
+      },
+      "id": "n8",
+      "name": "Mise en forme",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "BREG_comptes_a_tester_2023.xlsx",
+          "sheetName": "Comptes a tester",
+          "headerRow": true
+        }
+      },
+      "id": "n9",
+      "name": "Generer Excel",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Consolidation : chaque document n'apparait qu'une seule fois, avec la liste des comptes concernes\nconst rank = { 'Élevé': 2, 'Moyen': 1 };\nconst map = {};\nfor (const it of items) {\n  const r = it.json;\n  if (!r.documents) continue;\n  const feuilles = String(r.feuilles || '').split('\\n').map(x => x.split(' - ')[0]).filter(Boolean);\n  for (const line of String(r.documents).split('\\n')) {\n    const doc = line.replace(/^\\d+\\.\\s*/, '').replace(/\\s*\\(N et N-1\\)/i, '').trim();\n    if (!doc) continue;\n    const key = doc.toLowerCase().replace(/[^a-z0-9àâçéèêëîïôûùü]/g, '');\n    const m = map[key] = map[key] || { doc, comptes: new Set(), feuilles: new Set(), risque: 'Moyen' };\n    m.comptes.add(r.compte + ' ' + (r.libelle || ''));\n    feuilles.forEach(f => m.feuilles.add(f));\n    if ((rank[r.risque] || 0) > (rank[m.risque] || 0)) m.risque = r.risque;\n  }\n}\nconst rows = Object.values(map).sort((a, b) => b.comptes.size - a.comptes.size || (rank[b.risque] - rank[a.risque]));\nreturn rows.map(m => ({ json: {\n  'Document à demander': m.doc,\n  'Nb de comptes concernés': m.comptes.size,\n  'Risque max': m.risque,\n  'Feuilles du dossier': [...m.feuilles].join(', '),\n  'Comptes concernés': [...m.comptes].join('\\n'),\n  'Reçu (oui/non)': '', 'Date de réception': '', 'Remarque': ''\n} }));\n"
+      },
+      "id": "n11",
+      "name": "Documents uniques",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data2",
+        "options": {
+          "fileName": "BREG_documents_a_demander_2023.xlsx",
+          "sheetName": "Documents a demander",
+          "headerRow": true
+        }
+      },
+      "id": "n12",
+      "name": "Generer Excel documents",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "n13",
+      "name": "Regrouper les 2 fichiers",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "compress",
+        "binaryPropertyName": "data,data2",
+        "outputFormat": "zip",
+        "fileName": "BREG_audit_2023.zip",
+        "binaryPropertyOutput": "data"
+      },
+      "id": "n14",
+      "name": "Zip",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Analyse terminée",
+        "completionMessage": "Votre fichier est prêt.",
+        "respondWith": "returnBinary",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Telechargement",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        300
+      ],
+      "webhookId": "audit-analyse-balance-fin"
+    }
+  ],
+  "connections": {
+    "Formulaire": {
+      "main": [
+        [
+          {
+            "node": "Lire Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire Excel": {
+      "main": [
+        [
+          {
+            "node": "Analyse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse": {
+      "main": [
+        [
+          {
+            "node": "Documentation demandee ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documentation demandee ?": {
+      "main": [
+        [
+          {
+            "node": "Claude - feuille de travail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fusion",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Claude - feuille de travail": {
+      "main": [
+        [
+          {
+            "node": "Associer documentation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Associer documentation": {
+      "main": [
+        [
+          {
+            "node": "Fusion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusion": {
+      "main": [
+        [
+          {
+            "node": "Mise en forme",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Documents uniques",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mise en forme": {
+      "main": [
+        [
+          {
+            "node": "Generer Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generer Excel": {
+      "main": [
+        [
+          {
+            "node": "Regrouper les 2 fichiers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documents uniques": {
+      "main": [
+        [
+          {
+            "node": "Generer Excel documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generer Excel documents": {
+      "main": [
+        [
+          {
+            "node": "Regrouper les 2 fichiers",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Regrouper les 2 fichiers": {
+      "main": [
+        [
+          {
+            "node": "Zip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zip": {
+      "main": [
+        [
+          {
+            "node": "Telechargement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
